@@ -32,5 +32,7 @@ enum {
 };
 int  arcade_setting_get(int which);
 void arcade_setting_set(int which, int value);   /* updates the EEPROM and the running game */
+/* 1 during online play: both copies must keep the same settings, so arcade_setting_set does nothing */
+extern int g_arcade_settings_locked;
 int  arcade_setting_max(int which);
 int  arcade_setting_find(const char *name);       /* "free_play", "difficulty"... -> AS_*, or -1 */

@@ -29,7 +29,7 @@ import time
 SRC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXE_NAME = "ReLayer.exe"
 ROM_FILES = ["prg.bin", "banked.bin", "main.bin", "sound.bin", "wave.bin"]   # what the game reads at run time
-LIBS = ["gdi32", "user32", "winmm", "d3d11", "dxgi", "ole32", "windowscodecs"]
+LIBS = ["gdi32", "user32", "winmm", "d3d11", "dxgi", "ole32", "windowscodecs", "ws2_32"]
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # no console windows flashing up under Setup
 SKIP = {".git", "baserom", "assets", "assets_split", "asm", "build", "dist", "work", "screenshots", "tests",
         "__pycache__", ".splache", ".claude", "_build"}

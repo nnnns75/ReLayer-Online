@@ -8,3 +8,4 @@ int  menu_host_capturing(void);         /* 1 while waiting for a button to remap
 
 extern int g_volume;                    /* 0-100 */
 extern int g_test_pulse;
+int  menu_host_relaunch(const char *args);   /* start the game again with args (NULL: same) and exit; 0 if it failed */

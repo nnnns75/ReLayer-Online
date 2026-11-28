@@ -4,6 +4,7 @@
  *
  *   fgtlayer.exe [--frames N] [--rom DIR] [--headless] [--fullscreen] [--wav out.wav] [--mute] [--script file]
  *                [--native] [--render-scale N] [--affine]
+ *                [--netplay-host [PORT] | --netplay-join ADDRESS[:PORT]] [--netplay-delay N]   (docs/ONLINE.md)
  *
  * Writes fgtlayer.log (everything the runtime notices), vram.bmp (GPU memory at exit) and
  * screen.bmp (the last displayed frame).
@@ -23,6 +24,7 @@
 #include "game.h"
 #include "../core/gpu_hd.h"
 #include "../core/s12sound.h"
+#include "netplay.h"
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -157,6 +159,10 @@ static void find_game_files(int rom_given) {
 }
 
 void plat_local_time(int *y, int *mo, int *d, int *wd, int *h, int *mi, int *s) {
+    if (netplay_active()) {        /* online: the host's clock, advancing with the frames, the same on both PCs */
+        netplay_local_time((uint32_t)g_frame, y, mo, d, wd, h, mi, s);
+        return;
+    }
     SYSTEMTIME t;
     GetLocalTime(&t);
     *y = t.wYear; *mo = t.wMonth; *d = t.wDay; *wd = t.wDayOfWeek; *h = t.wHour; *mi = t.wMinute; *s = t.wSecond;
@@ -204,7 +210,26 @@ static void coin_update(void) {
     }
 }
 
+/* Online: both players' controls for the frame being played, from netplay_frame (bit 16 = coin). The board
+ * reads the controls at any time during the frame, so they must not change within it. */
+static uint32_t g_net_in[2];
+
+static void read_local_inputs(S12Inputs *in);
 void plat_read_inputs(S12Inputs *in) {
+    if (netplay_active()) {
+        for (int i = 0; i < 2; i++) {
+            in->player[i] = (uint16_t)g_net_in[i];
+            in->coin[i] = (uint8_t)((g_net_in[i] >> 16) & 1);
+        }
+        in->test = 0;               /* the operator test button and service switch stay off online */
+        in->service_dip = 0;
+        return;
+    }
+    read_local_inputs(in);
+}
+
+/* This PC's controls: keyboard, controllers, input script */
+static void read_local_inputs(S12Inputs *in) {
     int blocked = !g_headless && menu_host_input_blocked();     /* menu open, or its button still held */
     if (!blocked) pad_apply(in);
     for (int i = 0; i < 2; i++) if (g_pad_coin_held[i]) in->player[i] &= (uint16_t)~0x80;   /* coin+start = menu */
@@ -228,7 +253,81 @@ void plat_read_inputs(S12Inputs *in) {
     if (video_key(VK_F1)) in->service_dip = 1;
 }
 
+/* ---- online play (netplay.c) ---- */
+static NetplayOptions g_net_opt;
+static int g_net_wanted;
+static uint64_t g_content;                      /* fingerprint of the game files */
+
+static uint64_t fnv_add(uint64_t h, const uint8_t *p, uint32_t n) {
+    for (uint32_t i = 0; i < n; i++) h = (h ^ p[i]) * 1099511628211ull;
+    return h;
+}
+
+/* while netplay waits (lobby, or for the other player): keep the window alive and show where it stands */
+static int net_wait(const char *title, const char *msg) {
+    ui_banner(title, msg);
+    pad_poll();
+    int cancel = 0;
+    if (netplay_active()) menu_host_frame(1.0f / 60.0f);       /* in a game: the menu still works */
+    else {                                                      /* lobby: Esc (or B / Back) cancels */
+        int vk;
+        while ((vk = video_pop_key()) != 0) if (vk == VK_ESCAPE) cancel = 1;
+        while (video_pop_char()) {}
+        if (pad_held_all() & ((1u << SRC_B) | (1u << SRC_BACK))) cancel = 1;
+        ui_update(1.0f / 60.0f);
+    }
+    if (!video_present(g_screen, g_screen_w, g_screen_h, gpu_hd_frame())) exit(0);
+    video_wait_frame();
+    return cancel;
+}
+static void net_wait_end(void) { ui_banner(NULL, NULL); }
+static void net_notice(const char *msg) { if (!g_headless) ui_toast(msg); }
+/* the online game is over: say why, then start the game again offline */
+static void net_ended(const char *why) {
+    rt_log("online game ended: %s", why);
+    if (g_headless) exit(1);
+    char msg[300];
+    snprintf(msg, sizeof msg, "The online game has ended.\n\n%s\n\nThe game will start again offline.", why);
+    MessageBoxA(NULL, msg, "ReLayer - online", MB_OK | MB_ICONINFORMATION);
+    menu_host_relaunch("");
+    exit(0);
+}
+
+/* Before the game boots: connect to the other player. Without a connection the game starts offline. */
+static void net_connect(void) {
+    if (!g_net_wanted) return;
+    NetGame game;
+    memset(&game, 0, sizeof game);
+    game.content = g_content;
+    game.eeprom = eeprom_data();
+    game.eeprom_size = 0x800;
+    game.unlock_all = &g_unlock_all;
+    game.uncensored = &g_uncensored;
+    game.ram = g_ram;
+    game.ram_size = RAM_SIZE;
+    game.wait = net_wait;
+    game.wait_end = net_wait_end;
+    game.ended = net_ended;
+    game.notice = net_notice;
+    game.headless = g_headless;
+    char err[300];
+    if (!netplay_start(&g_net_opt, &game, err, sizeof err)) {
+        rt_log("online: not connected%s%s", err[0] ? ": " : " (cancelled)", err);
+        if (err[0] && !g_headless) {
+            char msg[400];
+            snprintf(msg, sizeof msg, "Couldn't start the online game.\n\n%s\n\nThe game starts offline.", err);
+            MessageBoxA(NULL, msg, "ReLayer - online", MB_OK | MB_ICONWARNING);
+        }
+        if (g_headless && err[0]) exit(1);
+        return;
+    }
+    g_arcade_settings_locked = 1;               /* both copies must keep the same settings */
+    if (!g_net_opt.host) g_eeprom_volatile = 1;  /* the joiner plays with the host's EEPROM: never save it over its own */
+    rt_log("online: unlock all %d, uncensored %d", g_unlock_all, g_uncensored);
+}
+
 static void at_exit(void) {
+    netplay_shutdown();
     wav_close();
     eeprom_flush();
     if (g_headless) {                 /* debugging aids for test runs; players don't need them */
@@ -459,6 +558,13 @@ void plat_vblank(void) {
     grab_display();
     pad_poll();
     coin_update();
+    if (netplay_active()) {     /* this PC's controls (either player's keys or controller) for the other player too */
+        S12Inputs in;
+        memset(&in, 0, sizeof in);
+        read_local_inputs(&in);
+        uint32_t local = (uint32_t)(in.player[0] | in.player[1]) | (uint32_t)((in.coin[0] | in.coin[1]) & 1) << 16;
+        netplay_frame((uint32_t)g_frame, local, g_net_in);
+    }
     uncensored_frame();
     if (g_test_pulse > 0) g_test_pulse--;
     {   /* debug: FGT_RAM_DUMP=<frame>:<path> writes the 4 MB RAM image at that frame */
@@ -587,6 +693,7 @@ void plat_vblank(void) {
         }
         /* menu open: the game stays paused here, the frozen frame keeps being shown under the menu */
         while (ui_menu_wants_pause()) {
+            netplay_idle();
             pad_poll();
             stress_tick();
             menu_host_frame(1.0f / 60.0f);
@@ -624,19 +731,35 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) g_wav_path = argv[++i];
         else if (!strcmp(argv[i], "--mute")) g_mute = 1;
         else if (!strcmp(argv[i], "--script") && i + 1 < argc) { if (!script_load(argv[++i])) return 1; }
+        else if (!strcmp(argv[i], "--netplay-host")) {
+            g_net_wanted = 1; g_net_opt.host = 1;
+            if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9') g_net_opt.port = atoi(argv[++i]);
+        }
+        else if (!strcmp(argv[i], "--netplay-join") && i + 1 < argc) { g_net_wanted = 1; g_net_opt.join = argv[++i]; }
+        else if (!strcmp(argv[i], "--netplay-delay") && i + 1 < argc) g_net_opt.delay = atoi(argv[++i]);
     }
+    if (!g_net_opt.port) g_net_opt.port = g_settings.net_port;
+    if (!g_net_opt.delay) g_net_opt.delay = g_settings.net_delay;
     /* Scripted / headless runs always start from a blank EEPROM (first power-on) and never overwrite the
      * player's eeprom.bin. --keep-eeprom opts back in. */
     if (g_headless && !g_keep_eeprom) g_eeprom_volatile = 1;
-    uint32_t main_size;
-    g_prg_rom = load_file("prg.bin", NULL);
+    uint32_t main_size, prg_size;
+    g_prg_rom = load_file("prg.bin", &prg_size);
     g_banked_rom = load_file("banked.bin", &g_banked_size);
     uint8_t *mainbin = load_file("main.bin", &main_size);
+    if (g_net_wanted) {         /* online: both players must have the same game files */
+        uint64_t h = 1469598103934665603ull;
+        h = fnv_add(h, g_prg_rom, prg_size);
+        h = fnv_add(h, g_banked_rom, g_banked_size);
+        h = fnv_add(h, mainbin, main_size);
+        g_content = h;
+    }
 
     /* sound / I-O board: H8 program and C352 sample ROM */
     uint32_t snd_size, wave_size;
     uint8_t *snd = load_file("sound.bin", &snd_size);
     uint8_t *wave = load_file("wave.bin", &wave_size);
+    if (g_net_wanted) { g_content = fnv_add(g_content, snd, snd_size); g_content = fnv_add(g_content, wave, wave_size); }
     s12sound_init(snd, snd_size, wave, wave_size);
     free(snd);
 
@@ -665,6 +788,7 @@ int main(int argc, char **argv) {
     }
     if (g_cli_scale) { extern int g_hd_scale_override; g_hd_scale_override = g_cli_scale; }
     if (g_wav_path) wav_open(g_wav_path, S12SND_OUT_RATE);
+    net_connect();
     hw_init();
     cpu_set_sr(0x40000000u);       /* COP2 enabled, interrupts off */
     R(29) = 0x801FFFF0u;

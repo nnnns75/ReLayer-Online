@@ -111,6 +111,15 @@ void video_test_defocus(int away) {    /* like Alt+Tab to the desktop and back (
     if (away) SetForegroundWindow(GetShellWindow()); else { ShowWindow(g_wnd, SW_RESTORE); SetForegroundWindow(g_wnd); }
 }
 void video_test_minimize(int on) { ShowWindow(g_wnd, on ? SW_MINIMIZE : SW_RESTORE); if (!on) SetForegroundWindow(g_wnd); }
+static int g_charq[64];
+static int g_charq_n;
+int video_pop_char(void) {
+    if (!g_charq_n) return 0;
+    int c = g_charq[0];
+    memmove(g_charq, g_charq + 1, sizeof(int) * (size_t)(--g_charq_n));
+    return c;
+}
+
 int video_pop_key(void) {
     if (!g_keyq_n) return 0;
     int vk = g_keyq[0];
@@ -126,6 +135,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w && g_mode == 2) g_reclaim_exclusive = 1;
         break;
     case WM_KEYDOWN: push_key((int)w); return 0;          /* includes auto-repeat, handy in menus */
+    case WM_CHAR: if (g_charq_n < 64) g_charq[g_charq_n++] = (int)w; return 0;   /* typed text (ONLINE page address) */
     case WM_SYSKEYDOWN:
         if (w == VK_RETURN && (l & (1 << 29))) {            /* Alt+Enter */
             if (!(l & (1 << 30))) push_key(VK_F11);         /* ignore key repeat */

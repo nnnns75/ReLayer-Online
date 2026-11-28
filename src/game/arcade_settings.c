@@ -46,8 +46,10 @@ int arcade_setting_get(int which) {
     return (b >> k_fields[which].shift) & ((1 << k_fields[which].bits) - 1);
 }
 
+int g_arcade_settings_locked;
+
 void arcade_setting_set(int which, int value) {
-    if (which < 0 || which >= AS_COUNT) return;
+    if (which < 0 || which >= AS_COUNT || g_arcade_settings_locked) return;
     if (value < 0) value = 0;
     if (value > k_fields[which].max) value = k_fields[which].max;
     int idx = k_fields[which].byte;

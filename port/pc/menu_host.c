@@ -11,6 +11,7 @@
 #include "../core/hw.h"
 #include "d3d11_present.h"
 #include "game.h"
+#include "netplay.h"
 #include <windows.h>
 #include <math.h>
 #include <stdio.h>
@@ -40,8 +41,10 @@ static void apply(int save) {
     }
     if (g_settings.quality != g_applied_quality) { g_hd_scale_cap = 8; g_applied_quality = g_settings.quality; }
     g_aspect_mode = g_settings.aspect;
-    g_unlock_all = g_settings.unlock_all;
-    g_uncensored = g_settings.uncensored;
+    if (!netplay_active()) {       /* online, both copies keep the host's options for the whole game */
+        g_unlock_all = g_settings.unlock_all;
+        g_uncensored = g_settings.uncensored;
+    }
     g_hd_enabled = g_settings.enhanced;
     g_hd_scale_override = settings_quality_scale(g_settings.quality);
     g_hd_affine = !g_settings.perspective;
@@ -74,8 +77,48 @@ static void host_reset_bindings(void) {
 }
 static int host_get_deadzone(void) { return (int)lroundf(pad_map()->stick_deadzone * 100); }
 static void host_set_deadzone(int p) { pad_map()->stick_deadzone = (float)p / 100.0f; pad_save_map(); }
-static void host_operator_menu(void) { ui_key(UI_CLOSE, UI_DEV_KEYBOARD); g_test_pulse = 8; }
+static void host_operator_menu(void) { if (netplay_active()) return; ui_key(UI_CLOSE, UI_DEV_KEYBOARD); g_test_pulse = 8; }
+
+/* Start a new copy of the game with `args` (NULL: the same command line) and end this one. */
+int menu_host_relaunch(const char *args) {
+    settings_save(&g_settings, "settings.ini");
+    char exe[MAX_PATH];
+    GetModuleFileNameA(NULL, exe, sizeof exe);
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    static char line[MAX_PATH + 300];
+    if (args) snprintf(line, sizeof line, "\"%s\" %s", exe, args);
+    char *cmd = args ? line : GetCommandLineA();
+    rt_log("restarting%s%s", args ? " with: " : "", args ? args : "");
+    eeprom_flush();
+    rt_log_close();                 /* so the new copy can keep this run's log as fgtlayer.old.log */
+    if (CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        exit(0);
+    }
+    return 0;
+}
+
+/* ONLINE page: the online game starts from power-on on both PCs, so hosting or joining restarts the game */
+static int host_online_active(void) { return netplay_active(); }
+static const char *host_online_status(void) { return netplay_status(); }
+static const char *host_online_address(void) { return netplay_local_address(); }
+static void host_online_host(void) {
+    char a[64];
+    snprintf(a, sizeof a, "--netplay-host %d --netplay-delay %d", g_settings.net_port, g_settings.net_delay);
+    if (!menu_host_relaunch(a)) ui_toast("Couldn't restart");
+}
+static void host_online_join(void) {
+    if (!g_settings.net_address[0]) { ui_toast("Type the host's address first"); return; }
+    char a[128];
+    snprintf(a, sizeof a, "--netplay-join %s --netplay-delay %d", g_settings.net_address, g_settings.net_delay);
+    if (!menu_host_relaunch(a)) ui_toast("Couldn't restart");
+}
+static void host_online_leave(void) { if (!menu_host_relaunch("")) ui_toast("Couldn't restart"); }
+
 static void host_restart(void) {
+    if (netplay_active()) return;
     settings_save(&g_settings, "settings.ini");
     char exe[MAX_PATH];
     GetModuleFileNameA(NULL, exe, sizeof exe);
@@ -102,6 +145,7 @@ static const UiHost k_host = {
     host_settings_changed, host_controller_name, host_binding_name, host_start_capture, host_capturing,
     host_reset_bindings, host_get_deadzone, host_set_deadzone, host_operator_menu, host_restart, host_quit,
     host_monitor_count, host_monitor_name, host_gpu_count, host_gpu_name,
+    host_online_active, host_online_status, host_online_address, host_online_host, host_online_join, host_online_leave,
 };
 
 void menu_host_init(void) {
@@ -162,9 +206,34 @@ static void auto_quality(void) {
     }
 }
 
+/* typing the address on the ONLINE page: characters from WM_CHAR, Ctrl+V pastes */
+static void paste_clipboard(void) {
+    if (!OpenClipboard(NULL)) return;
+    HANDLE h = GetClipboardData(CF_TEXT);
+    const char *t = h ? (const char *)GlobalLock(h) : NULL;
+    if (t) { for (int i = 0; t[i] && i < 64; i++) ui_text_char((unsigned char)t[i]); GlobalUnlock(h); }
+    CloseClipboard();
+}
+static void typing(void) {
+    int ch;
+    while ((ch = video_pop_char()) != 0) {
+        if (!ui_text_editing()) continue;
+        if (ch == 22) paste_clipboard();             /* Ctrl+V */
+        else ui_text_char(ch);
+    }
+}
+
 static void keyboard(void) {
     int vk;
+    typing();
     while ((vk = video_pop_key()) != 0) {
+        if (ui_text_editing()) {                      /* only Enter / Esc / Tab end the editing; the rest is typing */
+            if (vk == VK_RETURN) ui_key(UI_OK, UI_DEV_KEYBOARD);
+            else if (vk == VK_ESCAPE) ui_key(UI_BACK, UI_DEV_KEYBOARD);
+            else if (vk == VK_TAB) ui_key(UI_CLOSE, UI_DEV_KEYBOARD);
+            else if (vk == VK_BACK) ui_text_char(8);
+            continue;
+        }
         if (vk == VK_F11) { toggle_fullscreen(); continue; }
         if (vk == VK_F9) {
             g_settings.enhanced = !g_settings.enhanced;
