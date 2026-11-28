@@ -190,6 +190,7 @@ static void eeprom_load(void) {
     if (f) { fread(g_eeprom, 1, sizeof g_eeprom, f); fclose(f); }
 }
 uint8_t eeprom_get(int idx) { eeprom_load(); return g_eeprom[idx & 0x7FF]; }
+uint8_t *eeprom_data(void) { eeprom_load(); return g_eeprom; }
 void eeprom_set(int idx, uint8_t v) {
     eeprom_load();
     if (g_eeprom[idx & 0x7FF] != v) { g_eeprom[idx & 0x7FF] = v; g_eeprom_dirty = 1; }

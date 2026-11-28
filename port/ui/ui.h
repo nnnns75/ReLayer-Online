@@ -44,6 +44,13 @@ typedef struct {
     const char *(*monitor_name)(int index);
     int         (*gpu_count)(void);
     const char *(*gpu_name)(int index);
+    /* online play (ONLINE page) */
+    int         (*online_active)(void);
+    const char *(*online_status)(void);             /* "" when not playing online */
+    const char *(*online_local_address)(void);
+    void        (*online_host)(void);               /* restart the game hosting an online game */
+    void        (*online_join)(void);               /* restart the game joining g_settings.net_address */
+    void        (*online_leave)(void);              /* restart the game offline */
 } UiHost;
 
 void ui_init(const UiHost *host);
@@ -52,6 +59,11 @@ int  ui_menu_visible(void);      /* drawn (including the closing animation) */
 int  ui_menu_wants_pause(void);  /* the game should stay paused */
 void ui_key(int key, int device);
 void ui_toast(const char *msg);
+/* a message in the middle of the screen until cleared with NULL (online: lobby, waiting for the other player) */
+void ui_banner(const char *title, const char *msg);
+/* text field being edited (ONLINE page address): the platform sends typed characters, 8 = backspace */
+int  ui_text_editing(void);
+void ui_text_char(int ch);
 void ui_update(float dt);
 void ui_draw(float vw, float vh, float fps);
 float ui_backdrop(void);         /* 0..1: how much to darken and blur the game behind the menu */

@@ -35,7 +35,7 @@ static float approach(float cur, float target, float dt, float speed) {
 }
 
 /* ---------------------------------------------------------------- menu model */
-enum { IT_CHOICE, IT_TOGGLE, IT_SLIDER, IT_ACTION, IT_INFO, IT_BINDING };
+enum { IT_CHOICE, IT_TOGGLE, IT_SLIDER, IT_ACTION, IT_INFO, IT_BINDING, IT_TEXT };
 
 typedef struct {
     int type;
@@ -109,6 +109,32 @@ static const char *const k_levels8[] = {"1  Lowest", "2", "3", "4", "5", "6", "7
 static const char *const k_timer[] = {"Slowest", "Normal", "Fast", "Fastest"};
 static const char *const k_fights[] = {"1", "2", "3", "4", "5"};
 
+/* ---- online play (ONLINE page) ---- */
+static int offline(void) { return !H->online_active || !H->online_active(); }
+static int online(void) { return !offline(); }
+static int can_join(void) { return offline() && g_settings.net_address[0]; }
+static const char *const k_delay[] = {"1 frame", "2 frames", "3 frames", "4 frames", "5 frames", "6 frames", "7 frames", "8 frames"};
+static int get_net_delay(void) { int v = g_settings.net_delay - 1; return v < 0 ? 0 : v > 7 ? 7 : v; }
+static void set_net_delay(int v) { g_settings.net_delay = v + 1; if (H) H->settings_changed(); }
+static const char *info_net_status(void) {
+    const char *st = H->online_status ? H->online_status() : "";
+    return st && st[0] ? st : "Not playing online";
+}
+static const char *info_net_me(void) {
+    static char b[96];
+    snprintf(b, sizeof b, "%s   (port %d)", H->online_local_address ? H->online_local_address() : "?", g_settings.net_port);
+    return b;
+}
+static const char *info_net_address(void) { return g_settings.net_address; }
+static void act_net_host(void) { H->online_host(); }
+static void act_net_join(void) { H->online_join(); }
+static void act_net_leave(void) { H->online_leave(); }
+
+/* the text field being edited (only the address to join) */
+static int g_editing;
+static char g_edit_buf[64], g_edit_before[64];
+static void edit_end(int keep);
+
 static void act_resume(void);
 static void act_operator(void) { H->operator_menu(); }
 static void act_restart(void) { H->restart(); }
@@ -131,6 +157,9 @@ static const char *name_gpu(int i) { return i == 0 ? "Automatic (fastest)" : H->
 #define TOGGLE(lbl, hlp, g, s) {IT_TOGGLE, lbl, hlp, g, s, NULL, 0, 0, 1, 1, NULL, 0, NULL, NULL, NULL, NULL}
 #define SLIDER(lbl, hlp, g, s, lo, hi, st) {IT_SLIDER, lbl, hlp, g, s, NULL, 0, lo, hi, st, NULL, 0, NULL, NULL, NULL, NULL}
 #define ACTION(lbl, hlp, fn) {IT_ACTION, lbl, hlp, NULL, NULL, NULL, 0, 0, 0, 0, fn, 0, NULL, NULL, NULL, NULL}
+#define ACTION_EN(lbl, hlp, fn, en) {IT_ACTION, lbl, hlp, NULL, NULL, NULL, 0, 0, 0, 0, fn, 0, en, NULL, NULL, NULL}
+#define TOGGLE_EN(lbl, hlp, g, s, en) {IT_TOGGLE, lbl, hlp, g, s, NULL, 0, 0, 1, 1, NULL, 0, en, NULL, NULL, NULL}
+#define TEXT(lbl, hlp, fn, en) {IT_TEXT, lbl, hlp, NULL, NULL, NULL, 0, 0, 0, 0, NULL, 0, en, fn, NULL, NULL}
 #define BIND(lbl, hlp, n) {IT_BINDING, lbl, hlp, NULL, NULL, NULL, 0, 0, 0, 0, NULL, n, NULL, NULL, NULL, NULL}
 #define INFO(lbl, hlp, fn) {IT_INFO, lbl, hlp, NULL, NULL, NULL, 0, 0, 0, 0, NULL, 0, NULL, fn, NULL, NULL}
 
@@ -164,24 +193,34 @@ static const Item k_controls[] = {
     ACTION("Restore default buttons", "X Y RB on top, A B RT on the bottom, Start, and Back for coins.", act_reset_binds),
 };
 static const Item k_game[] = {
-    TOGGLE("Unlock all characters", "Preston Ajax, Clemence Keliber and Joe Fendi, which the arcade released after 15 to 43 days.", get_unlock, set_unlock),
-    TOGGLE("Uncensored", "The original Japanese version: red hit sparks, real blades, the fire colours and KO banners. Off is the World version.", get_uncensored, set_uncensored),
-    TOGGLE("Free play", "No coins needed: press Start to play.", get_free_play, set_free_play),
-    CHOICE("Difficulty", "How strong the computer opponents are. The arcade default is 3.", get_difficulty, set_difficulty, k_levels8, NULL),
-    CHOICE("Damage", "How much health each hit takes. The arcade default is 4.", get_damage, set_damage, k_levels8, NULL),
-    CHOICE("Round timer", "How fast the round clock counts down. The arcade default is Normal.", get_timer, set_timer, k_timer, NULL),
-    CHOICE("Fight count  \xC2\xB7  1 player", "The operator menu's FIGHT COUNT for games against the computer (default 2).", get_fights_1p, set_fights_1p, k_fights, NULL),
-    CHOICE("Fight count  \xC2\xB7  versus", "The operator menu's FIGHT COUNT for two-player games (default 2).", get_fights_vs, set_fights_vs, k_fights, NULL),
-    TOGGLE("Change character on continue", "Lets you pick a different fighter after continuing.", get_change_cont, set_change_cont),
-    TOGGLE("Change character in versus", "Lets both players pick again between versus matches.", get_change_vs, set_change_vs),
-    TOGGLE("Music in attract mode", "Plays music while the demo runs between games.", get_attract_music, set_attract_music),
-    TOGGLE("Event mode", "The arcade's tournament setting from the operator menu.", get_event_mode, set_event_mode),
+    TOGGLE_EN("Unlock all characters", "Preston Ajax, Clemence Keliber and Joe Fendi, which the arcade released after 15 to 43 days.", get_unlock, set_unlock, offline),
+    TOGGLE_EN("Uncensored", "The original Japanese version: red hit sparks, real blades, the fire colours and KO banners. Off is the World version.", get_uncensored, set_uncensored, offline),
+    TOGGLE_EN("Free play", "No coins needed: press Start to play.", get_free_play, set_free_play, offline),
+    CHOICE("Difficulty", "How strong the computer opponents are. The arcade default is 3.", get_difficulty, set_difficulty, k_levels8, offline),
+    CHOICE("Damage", "How much health each hit takes. The arcade default is 4.", get_damage, set_damage, k_levels8, offline),
+    CHOICE("Round timer", "How fast the round clock counts down. The arcade default is Normal.", get_timer, set_timer, k_timer, offline),
+    CHOICE("Fight count  \xC2\xB7  1 player", "The operator menu's FIGHT COUNT for games against the computer (default 2).", get_fights_1p, set_fights_1p, k_fights, offline),
+    CHOICE("Fight count  \xC2\xB7  versus", "The operator menu's FIGHT COUNT for two-player games (default 2).", get_fights_vs, set_fights_vs, k_fights, offline),
+    TOGGLE_EN("Change character on continue", "Lets you pick a different fighter after continuing.", get_change_cont, set_change_cont, offline),
+    TOGGLE_EN("Change character in versus", "Lets both players pick again between versus matches.", get_change_vs, set_change_vs, offline),
+    TOGGLE_EN("Music in attract mode", "Plays music while the demo runs between games.", get_attract_music, set_attract_music, offline),
+    TOGGLE_EN("Event mode", "The arcade's tournament setting from the operator menu.", get_event_mode, set_event_mode, offline),
 };
 static const Item k_system[] = {
     ACTION("Resume", "Back to the game.", act_resume),
-    ACTION("Arcade operator menu", "The cabinet's own test menu: display, switch and sound tests, statistics.", act_operator),
-    ACTION("Restart game", "Starts the arcade board again from power on.", act_restart),
+    ACTION_EN("Arcade operator menu", "The cabinet's own test menu: display, switch and sound tests, statistics.", act_operator, offline),
+    ACTION_EN("Restart game", "Starts the arcade board again from power on.", act_restart, offline),
     ACTION("Quit to desktop", "Settings are saved automatically.", act_quit),
+};
+
+static const Item k_online[] = {
+    INFO("Status", "Online play for two players over the internet or a local network, each on their own PC.", info_net_status),
+    INFO("Your address", "Give this to the other player when they are on your network. Over the internet they need your public address.", info_net_me),
+    TEXT("Address to join", "Enter, then type the host's address (keyboard; Ctrl+V pastes). Add :port if the host changed it.", info_net_address, offline),
+    CHOICE("Input delay", "Frames between pressing and the game seeing it. More is smoother on a slow connection. The host's is used.", get_net_delay, set_net_delay, k_delay, offline),
+    ACTION_EN("Host a game", "Restarts the game and waits for the other player. You are player 1. Your router must let the UDP port through.", act_net_host, offline),
+    ACTION_EN("Join a game", "Restarts the game and connects to the address above. You are player 2.", act_net_join, can_join),
+    ACTION_EN("Leave the online game", "Ends the online game for both players and restarts the game offline.", act_net_leave, online),
 };
 
 typedef struct { const char *name; const Item *items; int n; } Section;
@@ -190,9 +229,10 @@ static const Section k_sections[] = {
     {"AUDIO", k_audio, (int)(sizeof k_audio / sizeof k_audio[0])},
     {"CONTROLS", k_controls, (int)(sizeof k_controls / sizeof k_controls[0])},
     {"GAME", k_game, (int)(sizeof k_game / sizeof k_game[0])},
+    {"ONLINE", k_online, (int)(sizeof k_online / sizeof k_online[0])},
     {"SYSTEM", k_system, (int)(sizeof k_system / sizeof k_system[0])},
 };
-#define NSECT 5
+#define NSECT 6
 #define MAXROWS 16
 
 static int choice_count(const Item *it) { return it->dyn_count ? it->dyn_count() : it->nchoices; }
@@ -216,6 +256,7 @@ static float g_panel_h;                   /* animated panel height */
 
 typedef struct { char text[96]; float age; } Toast;
 static Toast g_toasts[4];
+static char g_banner_title[64], g_banner_msg[400];
 
 void ui_init(const UiHost *host) { H = host; }
 
@@ -237,6 +278,7 @@ static void select_valid(int dir) {
 
 void ui_menu_toggle(int device) {
     g_device = device;
+    if (g_editing) edit_end(1);
     g_open = !g_open;
     g_quit_armed = 0;
     if (g_open) select_valid(1);
@@ -250,6 +292,34 @@ void ui_toast(const char *msg) {
     for (int i = 3; i > 0; i--) g_toasts[i] = g_toasts[i - 1];
     snprintf(g_toasts[0].text, sizeof g_toasts[0].text, "%s", msg);
     g_toasts[0].age = 0;
+}
+
+void ui_banner(const char *title, const char *msg) {
+    if (!title) { g_banner_title[0] = g_banner_msg[0] = 0; return; }
+    snprintf(g_banner_title, sizeof g_banner_title, "%s", title);
+    snprintf(g_banner_msg, sizeof g_banner_msg, "%s", msg ? msg : "");
+}
+
+int ui_text_editing(void) { return g_open && g_editing; }
+void ui_text_char(int ch) {
+    if (!ui_text_editing()) return;
+    size_t len = strlen(g_edit_buf);
+    if (ch == 8) { if (len) g_edit_buf[len - 1] = 0; return; }
+    /* an address: letters, digits and . : - _ [ ] */
+    if (ch < 33 || ch > 126 || len + 1 >= sizeof g_edit_buf) return;
+    g_edit_buf[len] = (char)ch;
+    g_edit_buf[len + 1] = 0;
+}
+static void edit_begin(void) {
+    snprintf(g_edit_before, sizeof g_edit_before, "%s", g_settings.net_address);
+    snprintf(g_edit_buf, sizeof g_edit_buf, "%s", g_settings.net_address);
+    g_editing = 1;
+}
+static void edit_end(int keep) {
+    g_editing = 0;
+    if (!keep) return;
+    snprintf(g_settings.net_address, sizeof g_settings.net_address, "%s", g_edit_buf);
+    if (strcmp(g_edit_before, g_settings.net_address) && H) H->settings_changed();
 }
 
 static void change(const Item *it, int dir) {
@@ -271,20 +341,27 @@ void ui_key(int key, int device) {
     g_device = device;
     if (!g_open) return;
     if (H->capturing() >= 0) return;               /* waiting for a button press to remap */
+    if (g_editing) {                               /* typing an address: only confirm or cancel */
+        if (key == UI_OK) edit_end(1);
+        else if (key == UI_BACK) edit_end(0);
+        else if (key == UI_CLOSE) { edit_end(1); g_open = 0; }
+        return;
+    }
     const Section *s = &k_sections[g_sect];
     const Item *it = &s->items[g_row[g_sect]];
     if (key != UI_OK) g_quit_armed = 0;
     switch (key) {
     case UI_UP: g_row[g_sect]--; select_valid(-1); break;
     case UI_DOWN: g_row[g_sect]++; select_valid(1); break;
-    case UI_LEFT: if (it->type == IT_CHOICE || it->type == IT_SLIDER) change(it, -1); break;
-    case UI_RIGHT: if (it->type != IT_ACTION && it->type != IT_BINDING) change(it, 1); break;
+    case UI_LEFT: if (item_enabled(it) && (it->type == IT_CHOICE || it->type == IT_SLIDER)) change(it, -1); break;
+    case UI_RIGHT: if (item_enabled(it) && it->type != IT_ACTION && it->type != IT_BINDING && it->type != IT_TEXT) change(it, 1); break;
     case UI_PREV_TAB: g_sect = (g_sect + NSECT - 1) % NSECT; select_valid(1); break;
     case UI_NEXT_TAB: g_sect = (g_sect + 1) % NSECT; select_valid(1); break;
     case UI_OK:
-        if (it->type == IT_ACTION) it->action();
+        if (it->type == IT_TEXT) { if (item_enabled(it)) edit_begin(); }
+        else if (it->type == IT_ACTION) { if (item_enabled(it)) it->action(); }
         else if (it->type == IT_BINDING) H->start_capture(it->binding);
-        else if (it->type == IT_TOGGLE || it->type == IT_CHOICE) change(it, 1);
+        else if ((it->type == IT_TOGGLE || it->type == IT_CHOICE) && item_enabled(it)) change(it, 1);
         break;
     case UI_BACK:
     case UI_CLOSE: g_open = 0; break;
@@ -474,8 +551,21 @@ static void draw_menu(float vw, float vh) {
             }
             break;
         case IT_ACTION:
-            text_r(rx, vcenter(y, row_h, UI_FONT_VALUE), UI_FONT_VALUE, fade(sel ? COL_GOLD : 0x6A7080FFu, a), "\xE2\x80\xBA");
+            text_r(rx, vcenter(y, row_h, UI_FONT_VALUE), UI_FONT_VALUE, fade(!en ? COL_TEXT_OFF : sel ? COL_GOLD : 0x6A7080FFu, a), "\xE2\x80\xBA");
             break;
+        case IT_TEXT: {
+            const int editing = g_editing && sel;
+            const char *v = editing ? g_edit_buf : it->info();
+            char shown[80];
+            snprintf(shown, sizeof shown, "%s%s", v, editing && fmodf(g_time, 1.0f) < 0.55f ? "|" : editing ? " " : "");
+            if (!editing && !v[0]) snprintf(shown, sizeof shown, "%s", "not set");
+            float fw = 420, fh = 36;
+            uip_rect(rx - fw, cy - fh / 2, fw, fh, 8, fade(editing ? 0xFFFFFF18u : 0xFFFFFF0Au, a), fade(editing ? 0xFFFFFF10u : 0xFFFFFF06u, a),
+                     1, fade(editing ? COL_GOLD : 0xFFFFFF18u, a), 0);
+            uip_text(rx - fw + 14, vcenter(cy - fh / 2, fh, UI_FONT_SMALL), UI_FONT_SMALL,
+                     fade(!en ? COL_TEXT_OFF : (!editing && !v[0]) ? COL_TEXT_DIM : COL_TEXT, a), shown);
+            break;
+        }
         case IT_INFO:
             if (it->info == info_controllers) {      /* a badge per player with a status light */
                 float bx = rx;
@@ -503,7 +593,8 @@ static void draw_menu(float vw, float vh) {
     /* help line for the selected row */
     float fy = py + Hh - 118;
     uip_rect(px + 40, fy, W - 80, 1, 0, fade(COL_LINE, a), fade(COL_LINE, a), 0, 0, 0);
-    uip_text(px + 62, fy + 18, UI_FONT_SMALL, fade(COL_TEXT_DIM, a), s->items[g_row[g_sect]].help);
+    uip_text(px + 62, fy + 18, UI_FONT_SMALL, fade(COL_TEXT_DIM, a),
+             g_editing ? "Type the address, then Enter to keep it or Esc to cancel. Ctrl+V pastes." : s->items[g_row[g_sect]].help);
 
     /* button hints */
     float hx = px + 62, hy = py + Hh - 42;
@@ -533,6 +624,34 @@ static void draw_toasts(float vw, float vh) {
     }
 }
 
+/* a message in the middle of the screen (online lobby, waiting for the other player); one line per '\n' */
+static void draw_banner(float vw, float vh) {
+    if (!g_banner_title[0]) return;
+    char lines[8][128];
+    int nl = 0;
+    for (const char *p = g_banner_msg; *p && nl < 8;) {
+        const char *e = strchr(p, '\n');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        if (len > 127) len = 127;
+        memcpy(lines[nl], p, len);
+        lines[nl++][len] = 0;
+        p += len + (e ? 1 : 0);
+        if (!e) break;
+    }
+    float w = uip_text_w(UI_FONT_HEAD, g_banner_title) + 120;
+    for (int i = 0; i < nl; i++) { float lw = uip_text_w(UI_FONT_SMALL, lines[i]) + 120; if (lw > w) w = lw; }
+    if (w > vw - 60) w = vw - 60;
+    float lh = uip_line_h(UI_FONT_SMALL) + 8, h = 130 + (float)nl * lh;
+    float x = (vw - w) / 2, y = (vh - h) / 2;
+    float pulse = 0.5f + 0.5f * sinf(g_time * 3.0f);
+    uip_rect(x - 10, y + 6, w + 20, h + 20, 30, 0x00000090u, 0x00000090u, 0, 0, 34);
+    uip_rect(x, y, w, h, 20, COL_PANEL_TOP, COL_PANEL_BOT, 1.5f, 0xFFFFFF1Cu, 0);
+    uip_rect(x + 40, y, w - 80, 2, 1, 0xE8B64C70u, 0xE8B64C70u, 0, 0, 0);
+    uip_rect(x + 46, y + 50, 12, 12, 6, fade(COL_GOLD, 0.4f + 0.6f * pulse), fade(COL_GOLD, 0.4f + 0.6f * pulse), 0, 0, 0);
+    uip_text(x + 74, y + 38, UI_FONT_HEAD, COL_TEXT, g_banner_title);
+    for (int i = 0; i < nl; i++) uip_text(x + 46, y + 100 + (float)i * lh, UI_FONT_SMALL, COL_TEXT_DIM, lines[i]);
+}
+
 void ui_draw(float vw, float vh, float fps) {
     if (g_settings.show_fps) {
         char b[32];
@@ -542,5 +661,6 @@ void ui_draw(float vw, float vh, float fps) {
         text_c(vw - 30 - w / 2, vcenter(26, 36, UI_FONT_SMALL), UI_FONT_SMALL, fps >= 59 ? 0x9BE39FFFu : COL_GOLD, b);
     }
     if (ui_menu_visible()) draw_menu(vw, vh);
+    draw_banner(vw, vh);
     draw_toasts(vw, vh);
 }

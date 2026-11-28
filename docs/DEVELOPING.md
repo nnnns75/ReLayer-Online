@@ -59,6 +59,7 @@ menu. Settings are saved to `settings.ini`, button mapping to `controls.ini`.
 | Audio | volume, mute |
 | Controls | button remapping ("press the button you want"), stick dead zone, restore defaults |
 | Game | unlock all characters, free play, difficulty, damage, round timer, fights per game (1 player / versus), character change on continue / in versus, attract-mode music, event mode |
+| Online | status and ping, your address, the address to join, input delay, host / join / leave an online game |
 | System | resume, the arcade operator menu, restart, quit |
 
 The Game page changes the arcade's own operator settings (stored in `eeprom.bin`) and takes effect at once.
@@ -82,6 +83,9 @@ Options: `--native` (original picture only), `--render-scale N` (fixed 1-8x), `-
 that was chosen in the menu). Borderless alt-tabs instantly; exclusive takes over the monitor and falls back
 to borderless if Windows refuses it. The picture keeps the arcade monitor's 4:3 shape with black bars on wide
 screens unless Picture shape says otherwise.
+
+**Online play:** `--netplay-host [PORT]`, `--netplay-join ADDRESS[:PORT]`, `--netplay-delay N`, or the ONLINE page
+of the menu. See [ONLINE.md](ONLINE.md).
 
 Other options: `--fullscreen` (start in full screen), `--mute` (no audio output), `--script file` (scripted
 inputs and screenshots), `--keep-eeprom` (let a `--headless` run read and write `eeprom.bin`).

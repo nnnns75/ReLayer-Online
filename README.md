@@ -14,6 +14,22 @@ An unofficial PC port of Arika's 1998 arcade fighter.
 
 </div>
 
+## ReLayer-Online : jouer en ligne / online play
+
+Cette version de ReLayer ajoute le **jeu en ligne à deux**, chacun sur son PC, par internet ou en réseau local.
+*This fork adds two-player online play.*
+
+1. **Hôte (joueur 1)** : menu (`Tab` / `Échap`, ou Back + Start) → page **ONLINE** → **Host a game**. Donnez votre
+   adresse à l'autre joueur (affichée sur la page en réseau local, votre adresse publique par internet).
+2. **Invité (joueur 2)** : **ONLINE** → **Address to join** → `Entrée`, tapez l'adresse de l'hôte (`Ctrl+V` colle),
+   `Entrée` → **Join a game**.
+3. Les deux jeux redémarrent ensemble. Chacun joue avec son propre clavier ou sa manette.
+
+Par internet, la box de l'hôte doit rediriger le **port UDP 7700** vers son PC. Le **délai** (3 images par défaut)
+se règle sur la même page : augmentez-le si la connexion est lente. Détails : **[docs/ONLINE.md](docs/ONLINE.md)**.
+
+Fondé sur [QuietClubGames/ReLayer](https://github.com/QuietClubGames/ReLayer) (MIT).
+
 > [!IMPORTANT]
 > ReLayer does **not** include the game. You need your own legally obtained copy of the arcade ROM, the MAME
 > set `fgtlayer.zip` (Fighting Layer, World, Ver. A). Setup builds the game from it on your PC; the download
