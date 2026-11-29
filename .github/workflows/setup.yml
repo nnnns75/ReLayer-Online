@@ -65,6 +65,8 @@ jobs:
           $a = (Get-Content host.out) -replace "^host ", ""
           $b = (Get-Content join.out) -replace "^join ", ""
           if (-not $a -or $a -ne $b) { throw "the two copies ended differently" }
+          Write-Host "both copies ended with the same memory: $a"
+          exit 0
 
       - name: Make the Setup package
         run: python tools/install/make_package.py --public

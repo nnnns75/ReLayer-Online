@@ -37,7 +37,8 @@ static uint8_t g_ram[1 << 16];
 static uint8_t g_eeprom[2048];
 static int g_unlock, g_uncensored;
 
-static void ended(const char *why) { test_log("ENDED: %s", why); exit(2); }
+static int g_finished;      /* all frames played: the other copy leaving now is normal */
+static void ended(const char *why) { test_log("ENDED: %s", why); exit(g_finished ? 0 : 2); }
 
 static uint64_t fnv(const uint8_t *p, size_t n) {
     uint64_t h = 1469598103934665603ull;
@@ -97,6 +98,7 @@ int main(int argc, char **argv) {
         }
         usleep(16667);                             /* about 60 frames a second, like the game */
     }
+    g_finished = 1;
     printf("%s RESULT %016llx\n", g_role, (unsigned long long)fnv(g_ram, sizeof g_ram));
     fflush(stdout);
     for (int i = 0; i < 300; i++) { netplay_idle(); usleep(10000); }   /* 3 s: let the other side finish too */
