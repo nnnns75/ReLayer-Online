@@ -28,6 +28,11 @@ Cette version de ReLayer ajoute le **jeu en ligne à deux**, chacun sur son PC, 
 Par internet, la box de l'hôte doit rediriger le **port UDP 7700** vers son PC. Le **délai** (3 images par défaut)
 se règle sur la même page : augmentez-le si la connexion est lente. Détails : **[docs/ONLINE.md](docs/ONLINE.md)**.
 
+**Installer (Windows) :** téléchargez `ReLayer-Online-Setup.zip` dans les [Releases](../../releases), dézippez, lancez
+`Setup.exe` et choisissez votre `fgtlayer.zip` : Setup compile le jeu sur votre PC. Il s'installe dans
+`ReLayer-Online` (à côté d'un ReLayer d'origine, sans l'écraser). Les deux joueurs doivent avoir la même version.
+**Steam Deck / Linux :** voir [docs/ONLINE.md](docs/ONLINE.md#linux-et-steam-deck).
+
 Fondé sur [QuietClubGames/ReLayer](https://github.com/QuietClubGames/ReLayer) (MIT).
 
 > [!IMPORTANT]

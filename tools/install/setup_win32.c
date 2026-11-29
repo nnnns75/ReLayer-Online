@@ -33,9 +33,9 @@
 #include <stdlib.h>
 #include <wchar.h>
 
-#define APP_TITLE L"ReLayer Setup"
+#define APP_TITLE L"ReLayer-Online Setup"
 #define EXE_NAME L"ReLayer.exe"
-#define UNINSTALL_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ReLayer"
+#define UNINSTALL_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ReLayer-Online"
 
 enum { ID_ROM = 100, ID_ROM_BROWSE, ID_DEST, ID_DEST_BROWSE, ID_DESKTOP, ID_STARTMENU, ID_PROGRESS, ID_STATUS,
        ID_GO, ID_CANCEL, ID_HINT_ROM, ID_HINT_FOOT, ID_EX2P, ID_EX2P_BROWSE, ID_HINT_EX2P };
@@ -244,12 +244,12 @@ static int start_build(const wchar_t *rom, const wchar_t *ex2p, const wchar_t *d
 static void make_shortcut(int csidl, const wchar_t *exe, const wchar_t *dir) {
     wchar_t folder[MAX_PATH], lnk[MAX_PATH];
     if (FAILED(SHGetFolderPathW(NULL, csidl, NULL, 0, folder))) return;
-    path_join(lnk, folder, L"ReLayer.lnk");
+    path_join(lnk, folder, L"ReLayer Online.lnk");
     IShellLinkW *sl;
     if (FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&sl))) return;
     IShellLinkW_SetPath(sl, exe);
     IShellLinkW_SetWorkingDirectory(sl, dir);
-    IShellLinkW_SetDescription(sl, L"ReLayer: Fighting Layer on PC");
+    IShellLinkW_SetDescription(sl, L"ReLayer-Online: Fighting Layer on PC, with online play");
     IPersistFile *pf;
     if (SUCCEEDED(IShellLinkW_QueryInterface(sl, &IID_IPersistFile, (void **)&pf))) {
         IPersistFile_Save(pf, lnk, TRUE);
@@ -261,7 +261,7 @@ static void make_shortcut(int csidl, const wchar_t *exe, const wchar_t *dir) {
 static void remove_shortcut(int csidl) {
     wchar_t folder[MAX_PATH], lnk[MAX_PATH];
     if (FAILED(SHGetFolderPathW(NULL, csidl, NULL, 0, folder))) return;
-    path_join(lnk, folder, L"ReLayer.lnk");
+    path_join(lnk, folder, L"ReLayer Online.lnk");
     DeleteFileW(lnk);
 }
 
@@ -277,7 +277,7 @@ static void register_uninstall(const wchar_t *dest, const wchar_t *exe) {
     swprintf(cmd, MAX_PATH + 32, L"\"%ls\" /uninstall", un);
     HKEY k;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, UNINSTALL_KEY, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL)) return;
-    reg_str(k, L"DisplayName", L"ReLayer (Fighting Layer PC port)");
+    reg_str(k, L"DisplayName", L"ReLayer-Online (Fighting Layer PC port, online play)");
     reg_str(k, L"DisplayIcon", exe);
     reg_str(k, L"InstallLocation", dest);
     reg_str(k, L"UninstallString", cmd);
@@ -296,7 +296,7 @@ static void delete_in(const wchar_t *dir, const wchar_t *name) {
 }
 
 static int uninstall(const wchar_t *dir) {
-    if (MessageBoxW(NULL, L"Remove ReLayer from this PC?", L"ReLayer", MB_YESNO | MB_ICONQUESTION) != IDYES)
+    if (MessageBoxW(NULL, L"Remove ReLayer-Online from this PC?", L"ReLayer", MB_YESNO | MB_ICONQUESTION) != IDYES)
         return 1;
     int saves = MessageBoxW(NULL, L"Also delete your settings, controls and the game's saved settings and scores?\n\n"
                                   L"Choose No to keep them for next time.",
@@ -330,8 +330,8 @@ static int uninstall(const wchar_t *dir) {
     remove_shortcut(CSIDL_DESKTOPDIRECTORY);
     remove_shortcut(CSIDL_PROGRAMS);
     RegDeleteKeyW(HKEY_CURRENT_USER, UNINSTALL_KEY);
-    MessageBoxW(NULL, saves ? L"ReLayer has been removed." :
-                              L"ReLayer has been removed. Your settings were kept in its folder.",
+    MessageBoxW(NULL, saves ? L"ReLayer-Online has been removed." :
+                              L"ReLayer-Online has been removed. Your settings were kept in its folder.",
                 L"ReLayer", MB_OK | MB_ICONINFORMATION);
     /* this program is <dir>\Uninstall.exe and can't delete itself while running: a hidden cmd does it after */
     wchar_t cmd[3 * MAX_PATH], sysdir[MAX_PATH];
@@ -393,8 +393,8 @@ static void browse_dest(void) {
                 /* picking "D:\Games" installs into "D:\Games\Fighting Layer" */
                 wchar_t full[MAX_PATH];
                 const wchar_t *base = wcsrchr(p, L'\\');
-                if (base && !_wcsicmp(base + 1, L"ReLayer")) wcsncpy(full, p, MAX_PATH);
-                else swprintf(full, MAX_PATH, L"%ls%ls%ls", p, p[wcslen(p) - 1] == L'\\' ? L"" : L"\\", L"ReLayer");
+                if (base && !_wcsicmp(base + 1, L"ReLayer-Online")) wcsncpy(full, p, MAX_PATH);
+                else swprintf(full, MAX_PATH, L"%ls%ls%ls", p, p[wcslen(p) - 1] == L'\\' ? L"" : L"\\", L"ReLayer-Online");
                 SetWindowTextW(g_dest, full);
                 CoTaskMemFree(p);
             }
@@ -532,7 +532,7 @@ static void paint_dc(HWND h, HDC dc) {
     SetBkMode(dc, TRANSPARENT);
     SelectObject(dc, g_font_title);
     SetTextColor(dc, RGB(0xF4, 0xF5, 0xF8));
-    TextOutW(dc, S(26), S(42), L"ReLayer", 7);
+    TextOutW(dc, S(26), S(42), L"ReLayer-Online", 14);
     HBRUSH gold = CreateSolidBrush(RGB(0xE8, 0xB6, 0x4C));
     RECT bar = {S(28), S(88), S(28 + 64), S(88 + 4)};
     FillRect(dc, &bar, gold);
@@ -667,7 +667,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
     if (!dest[0]) {
         wchar_t la[MAX_PATH];
         if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, la)))
-            swprintf(dest, MAX_PATH, L"%ls\\Programs\\ReLayer", la);
+            swprintf(dest, MAX_PATH, L"%ls\\Programs\\ReLayer-Online", la);
     }
 
     INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES};

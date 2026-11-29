@@ -36,6 +36,42 @@ fgtlayer.exe --netplay-host [PORT] [--netplay-delay N]
 fgtlayer.exe --netplay-join ADDRESS[:PORT]
 ```
 
+## Linux et Steam Deck
+
+Setup.exe est pour Windows. Sous Linux (ou dans un conteneur distrobox Ubuntu sur Steam Deck), on compile le jeu
+soi-même puis on le lance avec Proton ou Wine. Une commande à la fois :
+
+```bash
+sudo apt install -y git cmake ninja-build python3-pip gcc-mingw-w64-i686
+pip install --break-system-packages "splat64[mips]" spimdisasm rabbitizer pyyaml
+git clone https://github.com/nnnns75/ReLayer-Online.git && cd ReLayer-Online
+python3 tools/extract_rom.py /chemin/vers/fgtlayer.zip
+python3 tools/gen_ovl_yaml.py
+python3 -m splat split config/main.yaml
+python3 -m splat split config/ovl.yaml
+python3 tools/recomp/recomp.py
+cmake -S . -B build/pc -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc
+cmake --build build/pc
+mkdir -p ~/Games/ReLayer && cp build/pc/fgtlayer.exe ~/Games/ReLayer/ && cp -r baserom ~/Games/ReLayer/
+```
+
+Puis, hors du conteneur : Steam → *Ajouter un jeu non-Steam* → `~/Games/ReLayer/fgtlayer.exe`, et dans ses
+Propriétés → Compatibilité, forcer **Proton Experimental**. Ou en ligne de commande :
+
+```bash
+mkdir -p ~/Games/ReLayer/pfx
+cd ~/Games/ReLayer && STEAM_COMPAT_DATA_PATH=$HOME/Games/ReLayer/pfx STEAM_COMPAT_CLIENT_INSTALL_PATH=$HOME/.steam/steam \
+  "$HOME/.steam/steam/steamapps/common/Proton - Experimental/proton" run fgtlayer.exe
+```
+
+Le `.exe` compilé contient le programme du jeu traduit depuis votre ROM : ne le partagez pas, chacun compile le sien.
+
+## Making the Windows installer
+
+`.github/workflows/setup.yml` builds `ReLayer-Online-Setup.zip` on a GitHub Windows machine (no ROM involved):
+**Actions → Build Setup → Run workflow**, then download it from the run's *Artifacts*. A pushed `v*` tag builds it
+and attaches it to that tag's release. The workflow also compiles the online code and runs the protocol test.
+
 ## How it works
 
 Delay-based lockstep (`port/pc/netplay.c`). The board is fully deterministic: the only things that come from
